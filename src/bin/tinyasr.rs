@@ -176,10 +176,27 @@ async fn recognize(
     let mut window = Some(first);
     let mut samples = 0u64;
     let mut empty = vec![];
+    let mut windows = Vec::new();
     let mut text = String::new();
     let seconds = |n: u64| n as f64 / RATE as f64;
+    let progress = jsonl && env::var_os("TINYASR_PROGRESS").is_some();
+    let duration = stream.duration.unwrap_or_default();
     while let Some(pcm) = window {
-        let part = asr.transcribe(&pcm).await?;
+        let decoded = asr.transcribe_detailed(&pcm).await?;
+        let part = decoded.text;
+        if jsonl {
+            let candidates: Vec<_> = decoded.rivals.into_iter().map(|(gap, r)| {
+                serde_json::json!({
+                    "gap":gap,"text":r.text,"frames":r.frames,"margins":r.margins,
+                    "substitutions":r.substitutions,
+                })
+            }).collect();
+            windows.push(serde_json::json!({
+                "samples":pcm.len(),"text":part,"frames":decoded.frames,
+                "margins":decoded.margins,"substitutions":decoded.substitutions,
+                "candidates":candidates,
+            }));
+        }
         segments += 1;
         let end = samples + pcm.len() as u64;
         if part.is_empty() {
@@ -191,13 +208,16 @@ async fn recognize(
             text.push_str(&part);
         }
         samples = end;
+        if progress {
+            eprintln!("progress {} {duration}", seconds(samples));
+        }
         window = stream.next_chunk()?;
     }
     if jsonl {
         let record = serde_json::json!({
             "file":path.file_name().unwrap_or_default().to_string_lossy(),
             "duration_s":seconds(samples),"text":text,"backend":asr.backend(),
-            "empty_ranges_s":empty,"segments":segments,
+            "empty_ranges_s":empty,"segments":segments,"windows":windows,
             "compute_s":(asr.compute_time()-before).as_secs_f64(),
             "elapsed_s":start.elapsed().as_secs_f64(),
         });

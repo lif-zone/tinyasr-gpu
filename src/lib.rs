@@ -15,6 +15,7 @@ mod speaker;
 mod tzf;
 mod weights;
 
+pub use decoder::Decoded;
 use decoder::Decoder;
 use fbank::Fbank;
 use graph::Plan;
@@ -96,6 +97,11 @@ impl Recognizer {
     }
 
     pub async fn transcribe(&mut self, pcm: &[f32]) -> Result<String, String> {
+        Ok(self.transcribe_detailed(pcm).await?.text)
+    }
+
+    /// Retain the per-character frame and confidence maps for word timing.
+    pub async fn transcribe_detailed(&mut self, pcm: &[f32]) -> Result<Decoded, String> {
         if !(audio::MIN_SAMPLES..=audio::WINDOW).contains(&pcm.len()) || !audio::finite(pcm) {
             return Err("Expected 160 ms to 16 s of finite 16 kHz mono audio".into());
         }
@@ -109,7 +115,6 @@ impl Recognizer {
             self.compute += started.elapsed();
             return rows
                 .pop()
-                .map(|r| r.text)
                 .ok_or_else(|| "Missing CUDA output".into());
         }
         let ep = self.encoder.encode(features, None).await?;
@@ -118,7 +123,7 @@ impl Recognizer {
         {
             self.compute += started.elapsed();
         }
-        Ok(result.text)
+        Ok(result)
     }
 }
 

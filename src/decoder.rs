@@ -251,7 +251,7 @@ struct State {
 pub(crate) struct History(Vec<State>);
 
 #[derive(Default)]
-pub(crate) struct Decoded {
+pub struct Decoded {
     pub text: String,
     // A single frame and confidence map for both native and JS word spans.
     pub frames: Vec<u16>,
