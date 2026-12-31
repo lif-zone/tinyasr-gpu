@@ -9,12 +9,13 @@ import {join, resolve, basename} from 'node:path';
 import {parseArgs} from 'node:util';
 import {initialize, detect, speechModel, voices} from './cli/audio.js';
 import {recognize, windowReader} from './cli/recognize.js';
-import {jobs, transcript, replay, saveOutput} from './cli/transcript.mjs';
+import {jobs, skipReason, transcript, replay, saveOutput} from './cli/transcript.mjs';
 import catalog from './web/catalog.js';
 import {selectModel} from './web/weights.js';
 
 const usage = `tinyasr-gpu.js [options] FILE [OUTPUT]
 tinyasr-gpu.js [options] DIR/ [OUTPUT_DIR/]
+tinyasr-gpu.js [options] --list=FILES [OUTPUT_DIR/]  (one audio path per line)
   --lang=CODE        auto-detect with ../tinyasr when omitted
   --threads=N        number of parallel WASM windows, 1 to 6
   --beam=1|4|5       decoder beam width (default 1)
@@ -33,14 +34,15 @@ export function options(argv){
     allowPositionals:true, options:{help:{type:'boolean',short:'h'},
       ann:{type:'boolean'}, 'no-ann':{type:'boolean'}, json:{type:'boolean'},
       'no-speakers':{type:'boolean'}, lang:{type:'string'}, threads:{type:'string'}, beam:{type:'string'},
-      speakers:{type:'string'}, backend:{type:'string'}}});
+      speakers:{type:'string'}, backend:{type:'string'}, list:{type:'string'}}});
   if (values.help) return;
-  if (positionals.length<1 || positionals.length>2)
+  const {list} = values;
+  if (list!==undefined ? !list || positionals.length>1 : !positionals.length || positionals.length>2)
     throw Error(usage);
-  const [input, output] = positionals;
+  const [input, output] = list ? [undefined, positionals[0]] : positionals;
   const ann = values['no-ann'] ? false : values.ann;
   const json = !!values.json;
-  if (json) return {input, output, ann, json};
+  if (json) return {input, output, ann, json, list};
   const threads = Number(values.threads ?? Math.min(6, Math.max(1, Math.floor(availableParallelism()/2))));
   const beam = Number(values.beam ?? 1);
   const speakers = values['no-speakers'] ? 0 : Number(values.speakers ?? 2);
@@ -55,7 +57,7 @@ export function options(argv){
     throw Error('Worker count and beam options require --backend=wasm');
   const language = values.lang!==undefined && selectModel(catalog, values.lang).languages.find(
     code=>code.toLowerCase()==values.lang.toLowerCase());
-  return {input, output, language, threads, beam, speakers, backend, ann, json};
+  return {input, output, language, threads, beam, speakers, backend, ann, json, list};
 }
 
 async function runNative(file, language, backend, model, result){
@@ -92,9 +94,10 @@ async function main(){
   let module, previous, weights;
   for (const [i, job] of files.entries()){
     const {file, dest} = job;
-    beginFile(i+1, files.length, basename(file));
-    if (dest && existsSync(dest)){
-      progress('already done', true, null);
+    beginFile(i+1, files.length, config.list ? file : basename(file));
+    const skip = skipReason(job);
+    if (skip!==undefined){
+      if (skip) progress(skip, true, null);
       continue;
     }
     const start = performance.now();

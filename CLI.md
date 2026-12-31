@@ -9,6 +9,7 @@ The optional native executable can also use a hardware GPU.
 ./tinyasr-gpu.js input.m4a transcript.txt
 ./tinyasr-gpu.js recordings/
 ./tinyasr-gpu.js recordings/ existing-output-dir/
+./tinyasr-gpu.js --list=files.txt
 ```
 
 Use a trailing slash for directory arguments. The output directory must
@@ -18,6 +19,15 @@ If the destination text file exists, the CLI reports `already done`
 and skips the file, even if its JSON is missing. This also applies to
 `--json` replay. Choose a new output path to regenerate a transcript.
 A single input without an output path writes only text to stdout.
+
+`--list=files.txt` reads a UTF-8 file once and processes one audio path per
+line in order. Relative paths start in the current working directory.
+Absolute paths and `~/` work too. Blank lines and existing `.txt` and `.json`
+entries are ignored. Missing files and unsupported names are reported.
+By default each recording gets its own adjacent `.txt` and `.json` files.
+You can also supply an existing output directory ending in `/`.
+List mode skips complete pairs and writes only missing outputs for
+incomplete pairs. Use `--json` separately for replay.
 
 All audio backends default to `--speakers=2`. The short form `--speakers`
 also selects two. Use `--speakers=3` for three speakers or `--no-speakers`

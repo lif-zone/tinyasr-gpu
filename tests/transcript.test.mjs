@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {jobs, transcript, replay, saveOutput} from '../cli/transcript.mjs';
+import {jobs, skipReason, transcript, replay, saveOutput} from '../cli/transcript.mjs';
 
 test('directory input replaces extensions and JSON replay skips audio', t=>{
   const input = mkdtempSync(join(tmpdir(),'tinyasr-'))+'/';
@@ -34,4 +34,31 @@ test('directory input replaces extensions and JSON replay skips audio', t=>{
   assert.throws(()=>jobs({input:job.sidecar, output:job.sidecar, json:true}), /same file/);
   writeFileSync(input+'abc.wav','');
   assert.throws(()=>jobs({input}, ext=>['.wav','.m4a'].includes(ext)), /overwrite/);
+});
+
+test('list processes repeated paths in order and preserves partial outputs', t=>{
+  const dir = mkdtempSync(join(tmpdir(),'tinyasr-list-'))+'/';
+  t.after(()=>rmSync(dir, {recursive:true}));
+  const list = dir+'files.txt';
+  const names = ['one.WAV','one.txt','one.WAV','two.wav','one.mp3'];
+  writeFileSync(list, names.map(name=>dir+name).join('\n'));
+  for (const name of ['one.WAV','two.wav','one.mp3'])
+    writeFileSync(dir+name, '');
+  writeFileSync(dir+'one.json', 'original JSON');
+  writeFileSync(dir+'two.txt', 'original text');
+  const files = jobs({list}, ext=>['.wav','.mp3'].includes(ext));
+  const check = (i, reason)=>assert.equal(skipReason(files[i]), reason);
+  check(0, undefined);
+  saveOutput(files[0], ['new text'], {});
+  check(1, '');
+  check(2, 'already done');
+  check(3, undefined);
+  saveOutput(files[3], ['replacement'], {language:'en'});
+  check(4, 'output already used by '+dir+'one.WAV');
+  const read = name=>readFileSync(dir+name, 'utf8');
+  assert.equal(read('one.txt'), 'new text\n');
+  assert.equal(read('one.json'), 'original JSON');
+  assert.equal(read('two.txt'), 'original text');
+  assert.equal(JSON.parse(read('two.json')).language, 'en');
+  assert.throws(()=>jobs({list, json:true}), /--json/);
 });

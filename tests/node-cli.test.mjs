@@ -121,6 +121,15 @@ test('CLI keeps batch numbers, skips existing text and continues with the next f
   assert.equal(existsSync(output+'a.json'), false);
 
   writeFileSync(input+'a.json', 'invalid JSON');
+  writeFileSync(input+'a.txt', 'existing transcript');
+  writeFileSync(output+'a.json', 'keep');
+  const list = input+'file list.txt';
+  writeFileSync(input+'not audio.png', '');
+  const names = ['a.mp3', 'not audio.png', 'a.txt', 'a.json', 'a.wav'];
+  writeFileSync(list, '\uFEFF'+names.map(name=>input+name).join('\r\n\r\n')+'\r\n');
+  const listed = await run('--list='+list, output);
+  assert.deepEqual(listed.map(m=>m.message), ['does not exist', 'not audio filename', 'already done']);
+  assert.equal(listed[2].prefix, '[5/5] '+input+'a.wav  ');
   writeFileSync(input+'b.json', JSON.stringify({version:1, duration:28.96, segments:[{start:0, text:'Hi'}]}));
   const messages = await run('--json', input, output);
   assert.equal(messages.length, 2);
